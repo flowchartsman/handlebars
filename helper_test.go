@@ -271,3 +271,96 @@ func TestHelperCtx(t *testing.T) {
 		t.Errorf("Failed to render template in helper: %q", result)
 	}
 }
+
+//
+// Block helpers called inline or as subexpressions
+//
+
+func fnHelper(options *Options) string      { return options.Fn() }
+func inverseHelper(options *Options) string { return options.Inverse() }
+func wrapHelper(str string) string          { return "(" + str + ")" }
+
+type blockCallCtx struct {
+	Ok    bool
+	Items []int
+}
+
+// Body is a context function that renders its block.
+func (blockCallCtx) Body(options *Options) string { return options.Fn() }
+
+var blockCallHelpers = map[string]interface{}{
+	"fn":   fnHelper,
+	"inv":  inverseHelper,
+	"wrap": wrapHelper,
+}
+
+// Fn and Inverse render the block a helper was called on. A helper called inline ({{fn}}) or as a
+// subexpression ((fn)) has no block, so both render nothing, wherever the call sits. Before this,
+// they rendered whichever block was being evaluated: inside a block that is the enclosing block,
+// which holds the call itself, so evaluation recursed until the Go stack overflowed.
+var blockCallTests = []Test{
+	{
+		"inline call at top level renders nothing",
+		`[{{fn}}][{{inv}}]`,
+		nil, nil, blockCallHelpers, nil,
+		`[][]`,
+	},
+	{
+		"inline call inside a block renders nothing",
+		`{{#if Ok}}[{{fn}}]{{/if}}`,
+		blockCallCtx{Ok: true}, nil, blockCallHelpers, nil,
+		`[]`,
+	},
+	{
+		"inline call inside an else block renders nothing",
+		`{{#if Ok}}x{{else}}[{{inv}}]{{/if}}`,
+		blockCallCtx{Ok: false}, nil, blockCallHelpers, nil,
+		`[]`,
+	},
+	{
+		"inline call inside each renders nothing",
+		`{{#each Items}}[{{fn}}]{{/each}}`,
+		blockCallCtx{Items: []int{1, 2}}, nil, blockCallHelpers, nil,
+		`[][]`,
+	},
+	{
+		"subexpression call inside a block renders nothing",
+		`{{#if Ok}}[{{wrap (fn)}}]{{/if}}`,
+		blockCallCtx{Ok: true}, nil, blockCallHelpers, nil,
+		`[()]`,
+	},
+	{
+		"subexpression call as a block's param does not render that block",
+		`{{#if (fn)}}yes{{else}}no{{/if}}|{{#if (inv)}}yes{{else}}no{{/if}}`,
+		nil, nil, blockCallHelpers, nil,
+		`no|no`,
+	},
+	{
+		"inline context function inside a block renders nothing",
+		`{{#if Ok}}[{{Body}}]{{/if}}`,
+		blockCallCtx{Ok: true}, nil, blockCallHelpers, nil,
+		`[]`,
+	},
+	{
+		"block call renders its own block",
+		`{{#fn}}a{{else}}b{{/fn}}|{{#inv}}a{{else}}b{{/inv}}|{{#Body}}c{{/Body}}`,
+		blockCallCtx{}, nil, blockCallHelpers, nil,
+		`a|b|c`,
+	},
+	{
+		"nested block calls each render their own block",
+		`{{#fn}}<{{#inv}}a{{else}}b{{/inv}}>{{/fn}}`,
+		nil, nil, blockCallHelpers, nil,
+		`<b>`,
+	},
+	{
+		"block call inside each renders its own block per item",
+		`{{#each Items}}{{#fn}}{{this}}{{/fn}}{{/each}}`,
+		blockCallCtx{Items: []int{1, 2}}, nil, blockCallHelpers, nil,
+		`12`,
+	},
+}
+
+func TestBlockHelperCallSite(t *testing.T) {
+	launchTests(t, blockCallTests)
+}
