@@ -5,12 +5,18 @@ import (
 	"log"
 	"reflect"
 	"sync"
+
+	"github.com/flowchartsman/handlebars/v3/ast"
 )
 
 // Options represents the options argument provided to helpers and context functions.
 type Options struct {
 	// evaluation visitor
 	eval *evalVisitor
+
+	// block is the block statement the helper was called on, or nil when it was called inline
+	// ({{helper}}) or as a subexpression ((helper)). Fn and Inverse render only this block.
+	block *ast.BlockStatement
 
 	// params
 	params []interface{}
@@ -217,7 +223,7 @@ func (options *Options) newIterDataFrame(length int, i int, key interface{}) *Da
 func (options *Options) evalBlock(ctx interface{}, data *DataFrame, key interface{}) string {
 	result := ""
 
-	if block := options.eval.curBlock(); (block != nil) && (block.Program != nil) {
+	if block := options.block; (block != nil) && (block.Program != nil) {
 		result = options.eval.evalProgram(block.Program, ctx, data, key)
 	}
 
@@ -247,7 +253,7 @@ func (options *Options) FnData(data *DataFrame) string {
 // Inverse evaluates "else block".
 func (options *Options) Inverse() string {
 	result := ""
-	if block := options.eval.curBlock(); (block != nil) && (block.Inverse != nil) {
+	if block := options.block; (block != nil) && (block.Inverse != nil) {
 		result, _ = block.Inverse.Accept(options.eval).(string)
 	}
 

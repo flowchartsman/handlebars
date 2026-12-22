@@ -673,7 +673,17 @@ func (v *evalVisitor) helperOptions(node *ast.Expression) *Options {
 		hash, _ = node.Hash.Accept(v).(map[string]interface{})
 	}
 
-	return newOptions(v, params, hash)
+	options := newOptions(v, params, hash)
+
+	// The helper owns the current block only when it is that block's own expression
+	// ({{#helper}}...{{/helper}}). Called inline or as a subexpression, the current block belongs
+	// to an enclosing statement and contains this call, so rendering it would evaluate this call
+	// again, recursing until the stack overflows.
+	if block := v.curBlock(); block != nil && block.Expression == node {
+		options.block = block
+	}
+
+	return options
 }
 
 //
